@@ -39,6 +39,58 @@ UPDATING_REPO_MAP_MESSAGE = "Updating repo map"
 
 
 class RepoMap:
+    def export_graph_png(self, chat_fnames, other_fnames, output_path="repomap_graph.png"):
+        import networkx as nx
+        import matplotlib.pyplot as plt
+
+        # Build the graph
+        defines = defaultdict(set)
+        references = defaultdict(list)
+        definitions = defaultdict(set)
+
+        fnames = set(chat_fnames).union(set(other_fnames))
+        fnames = sorted(fnames)
+
+        for fname in fnames:
+            rel_fname = self.get_rel_fname(fname)
+            tags = list(self.get_tags(fname, rel_fname))
+            if tags is None:
+                continue
+            for tag in tags:
+                if tag.kind == "def":
+                    defines[tag.name].add(rel_fname)
+                    key = (rel_fname, tag.name)
+                    definitions[key].add(tag)
+                elif tag.kind == "ref":
+                    references[tag.name].append(rel_fname)
+
+        idents = set(defines.keys()).intersection(set(references.keys()))
+        G = nx.MultiDiGraph()
+        for ident in defines.keys():
+            if ident in references:
+                continue
+            for definer in defines[ident]:
+                G.add_edge(definer, definer, weight=0.1, ident=ident)
+        for ident in idents:
+            definers = defines[ident]
+            ref_count = Counter(references[ident])
+            for referencer, count in ref_count.items():
+                for definer in definers:
+                    # Weight is the number of times referencer references ident
+                    G.add_edge(referencer, definer, weight=count, ident=ident)
+
+        # Draw and save the graph
+        plt.figure(figsize=(12, 8))
+        pos = nx.spring_layout(G)
+        nx.draw(G, pos, with_labels=True, node_size=500, font_size=8, arrows=True)
+        # Draw edge weights as labels
+        edge_labels = nx.get_edge_attributes(G, 'weight')
+        if edge_labels:
+            nx.draw_networkx_edge_labels(G, pos, edge_labels=edge_labels, font_size=8)
+        plt.title("RepoMap NetworkX Graph")
+        plt.savefig(output_path)
+        plt.close()
+        print(f"Graph exported to {output_path}")
     TAGS_CACHE_DIR = f".aider.tags.cache.v{CACHE_VERSION}"
 
     warned_files = set()
@@ -828,11 +880,9 @@ def get_supported_languages_md():
     res += "\n"
 
     return res
-
-
+        
 if __name__ == "__main__":
     fnames = sys.argv[1:]
-
     chat_fnames = []
     other_fnames = []
     for fname in sys.argv[1:]:
@@ -846,3 +896,7 @@ if __name__ == "__main__":
 
     dump(len(repo_map))
     print(repo_map)
+
+    # Export the graph visualization as PNG
+    rm.export_graph_png(chat_fnames, other_fnames, output_path="/work/aihub/learning/exp1/aider/aider/ky-repomap_graph.png")
+    print("\nKY-PRINt export graph png!\n")
